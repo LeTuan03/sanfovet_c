@@ -14,6 +14,8 @@ export interface Product {
   registrationNumber?: string | null;
   description?: string | null;
   specifications: any; // Prisma returns JsonValue, frontend expects array
+  createdAt?: string | Date;
+  updatedAt?: string | Date;
 }
 
 export interface Category {

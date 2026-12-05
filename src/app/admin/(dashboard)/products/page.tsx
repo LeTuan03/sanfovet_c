@@ -10,6 +10,7 @@ import {
   EyeOutlined
 } from '@ant-design/icons';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
+import dayjs from 'dayjs';
 
 import AdminPageHeader from '@/components/admin/AdminPageHeader';
 import AdminFilterBar from '@/components/admin/AdminFilterBar';
@@ -18,6 +19,41 @@ import { motion } from 'framer-motion';
 import { adminFetch } from '@/lib/api';
 import { Product, ProductSummary, Category } from '@/types';
 import { useAdminLoading } from '@/lib/AdminLoadingContext';
+
+type ProductSortKey =
+  | 'created_desc'
+  | 'created_asc'
+  | 'updated_desc'
+  | 'updated_asc'
+  | 'name_asc'
+  | 'name_desc';
+
+const PRODUCT_SORT_OPTIONS = [
+  {
+    label: 'Sắp xếp theo thời gian',
+    options: [
+      { label: 'Mới nhất', value: 'created_desc' },
+      { label: 'Cũ nhất', value: 'created_asc' },
+      { label: 'Cập nhật gần nhất', value: 'updated_desc' },
+      { label: 'Cập nhật lâu nhất', value: 'updated_asc' },
+    ],
+  },
+  {
+    label: 'Sắp xếp theo tên',
+    options: [
+      { label: 'Tên A - Z', value: 'name_asc' },
+      { label: 'Tên Z - A', value: 'name_desc' },
+    ],
+  },
+];
+
+const toTime = (val?: string | Date) => (val ? new Date(val).getTime() : 0);
+
+const compareId = (a: ProductSummary, b: ProductSummary) => {
+  const idA = BigInt(a.id);
+  const idB = BigInt(b.id);
+  return idA < idB ? -1 : idA > idB ? 1 : 0;
+};
 
 function ProductManagementContent() {
   const { modal, message } = App.useApp();
@@ -28,6 +64,7 @@ function ProductManagementContent() {
   const query = searchParams.get('q') || '';
   const filterCat = searchParams.get('cat') || '';
   const filterFeatured = searchParams.get('featured') || '';
+  const sort = (searchParams.get('sort') as ProductSortKey) || 'created_desc';
   const page = parseInt(searchParams.get('page') || '1');
 
   const [data, setData] = useState<ProductSummary[]>([]);
@@ -61,9 +98,9 @@ function ProductManagementContent() {
     fetchData();
   }, [fetchData]);
 
-  // Derived filtered data
+  // Derived filtered & sorted data
   const filteredData = useMemo(() => {
-    return data.filter(item => {
+    const filtered = data.filter(item => {
       const cat = categories.find(c => c.id === item.categoryId);
       const matchesQuery =
         item.name.toLowerCase().includes(query.toLowerCase()) ||
@@ -73,15 +110,47 @@ function ProductManagementContent() {
         !filterFeatured || (filterFeatured === '1' ? !!item.featured : !item.featured);
       return matchesQuery && matchesCat && matchesFeatured;
     });
-  }, [data, categories, query, filterCat, filterFeatured]);
 
-  const updateUrl = (params: { q?: string; page?: number }) => {
+    return [...filtered].sort((a, b) => {
+      switch (sort) {
+        case 'created_asc':
+          return toTime(a.createdAt) - toTime(b.createdAt) || compareId(a, b);
+        case 'updated_desc':
+          return (
+            toTime(b.updatedAt) - toTime(a.updatedAt) ||
+            toTime(b.createdAt) - toTime(a.createdAt) ||
+            compareId(b, a)
+          );
+        case 'updated_asc':
+          return (
+            toTime(a.updatedAt) - toTime(b.updatedAt) ||
+            toTime(a.createdAt) - toTime(b.createdAt) ||
+            compareId(a, b)
+          );
+        case 'name_asc':
+          return a.name.localeCompare(b.name, 'vi', { sensitivity: 'base' }) || compareId(a, b);
+        case 'name_desc':
+          return b.name.localeCompare(a.name, 'vi', { sensitivity: 'base' }) || compareId(b, a);
+        case 'created_desc':
+        default:
+          return toTime(b.createdAt) - toTime(a.createdAt) || compareId(b, a);
+      }
+    });
+  }, [data, categories, query, filterCat, filterFeatured, sort]);
+
+  const updateUrl = (params: { q?: string; page?: number; sort?: string }) => {
     const newSearchParams = new URLSearchParams(searchParams.toString());
 
     if (params.q !== undefined) {
       if (params.q) newSearchParams.set('q', params.q);
       else newSearchParams.delete('q');
       newSearchParams.set('page', '1'); // Reset to page 1 on search
+    }
+
+    if (params.sort !== undefined) {
+      if (params.sort && params.sort !== 'created_desc') newSearchParams.set('sort', params.sort);
+      else newSearchParams.delete('sort');
+      newSearchParams.set('page', '1');
     }
 
     if (params.page !== undefined) {
@@ -191,6 +260,9 @@ function ProductManagementContent() {
       title: 'Tên Sản phẩm',
       dataIndex: 'name',
       key: 'name',
+      sorter: true,
+      sortDirections: ['ascend', 'descend'] as ('ascend' | 'descend')[],
+      sortOrder: (sort === 'name_asc' ? 'ascend' : sort === 'name_desc' ? 'descend' : null) as 'ascend' | 'descend' | null,
       render: (text: string, record: ProductSummary) => (
         <div className="flex items-center gap-4 py-1">
           <div className="w-12 h-12 bg-gray-50 rounded-xl overflow-hidden border border-gray-100 shrink-0 shadow-sm group-hover:shadow-md transition-all">
@@ -218,6 +290,34 @@ function ProductManagementContent() {
         const cat = categories.find((c: Category) => c.id === id);
         return <Tag className="font-black px-3 py-1 rounded-lg uppercase text-[10px] border-none bg-emerald-50 text-emerald-700 m-0 tracking-wider shadow-sm">{cat?.name.split(',')[0] || 'Khác'}</Tag>;
       },
+    },
+    {
+      title: 'Ngày tạo',
+      dataIndex: 'createdAt',
+      key: 'createdAt',
+      width: 170,
+      sorter: true,
+      sortDirections: ['descend', 'ascend'] as ('ascend' | 'descend')[],
+      sortOrder: (sort === 'created_asc' ? 'ascend' : sort === 'created_desc' ? 'descend' : null) as 'ascend' | 'descend' | null,
+      render: (date?: string | Date) => (
+        <span className="text-xs text-gray-500 font-medium whitespace-nowrap">
+          {date ? dayjs(date).format('HH:mm • DD/MM/YYYY') : '—'}
+        </span>
+      ),
+    },
+    {
+      title: 'Ngày cập nhật',
+      dataIndex: 'updatedAt',
+      key: 'updatedAt',
+      width: 170,
+      sorter: true,
+      sortDirections: ['descend', 'ascend'] as ('ascend' | 'descend')[],
+      sortOrder: (sort === 'updated_asc' ? 'ascend' : sort === 'updated_desc' ? 'descend' : null) as 'ascend' | 'descend' | null,
+      render: (date?: string | Date) => (
+        <span className="text-xs text-gray-500 font-medium whitespace-nowrap">
+          {date ? dayjs(date).format('HH:mm • DD/MM/YYYY') : '—'}
+        </span>
+      ),
     },
 
     {
@@ -294,6 +394,12 @@ function ProductManagementContent() {
             ],
           },
         ]}
+        sort={{
+          placeholder: 'Sắp xếp',
+          defaultValue: 'created_desc',
+          width: 220,
+          options: PRODUCT_SORT_OPTIONS,
+        }}
       />
 
       <div className="bg-white overflow-hidden shadow-xl shadow-gray-200/50 border border-gray-100" style={{ borderRadius: "3px 3px 32px 32px" }}>
@@ -303,7 +409,31 @@ function ProductManagementContent() {
           rowKey="id"
           loading={loading}
           className="admin-table"
-          onChange={(pag) => {
+          onChange={(pag, _filters, sorter) => {
+            const singleSorter = Array.isArray(sorter) ? sorter[0] : sorter;
+            let nextSort: ProductSortKey | undefined;
+            if (singleSorter?.columnKey === 'name') {
+              nextSort = singleSorter.order === 'ascend'
+                ? 'name_asc'
+                : singleSorter.order === 'descend'
+                  ? 'name_desc'
+                  : 'created_desc';
+            } else if (singleSorter?.columnKey === 'createdAt') {
+              nextSort = singleSorter.order === 'ascend'
+                ? 'created_asc'
+                : 'created_desc';
+            } else if (singleSorter?.columnKey === 'updatedAt') {
+              nextSort = singleSorter.order === 'ascend'
+                ? 'updated_asc'
+                : singleSorter.order === 'descend'
+                  ? 'updated_desc'
+                  : 'created_desc';
+            }
+
+            if (nextSort && nextSort !== sort) {
+              updateUrl({ sort: nextSort });
+              return;
+            }
             if (pag.current && pag.current !== page) updateUrl({ page: pag.current });
           }}
           pagination={{

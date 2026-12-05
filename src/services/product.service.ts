@@ -18,6 +18,8 @@ export class ProductService {
         featured: true,
         registrationNumber: true,
         specifications: true,
+        createdAt: true,
+        updatedAt: true,
       },
     });
   }

@@ -1,8 +1,8 @@
 "use client";
 
 import React from 'react';
-import { Button, ConfigProvider, Input, Select } from 'antd';
-import { FilterOutlined, PlusOutlined, ReloadOutlined, SearchOutlined } from '@ant-design/icons';
+import { Button, ConfigProvider, Input, Select, SelectProps } from 'antd';
+import { FilterOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, SortAscendingOutlined } from '@ant-design/icons';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 
 export interface AdminFilterSelect {
@@ -12,8 +12,17 @@ export interface AdminFilterSelect {
   width?: number;
 }
 
+export interface AdminFilterSort {
+  key?: string;
+  placeholder?: string;
+  defaultValue?: string;
+  options: SelectProps['options'];
+  width?: number;
+}
+
 interface AdminFilterBarProps {
   filters?: AdminFilterSelect[];
+  sort?: AdminFilterSort;
   searchPlaceholder?: string;
   primaryAction?: {
     label: string;
@@ -25,6 +34,7 @@ interface AdminFilterBarProps {
 
 export default function AdminFilterBar({
   filters = [],
+  sort,
   searchPlaceholder = "Tìm kiếm nhanh...",
   primaryAction,
   extra
@@ -36,6 +46,9 @@ export default function AdminFilterBar({
   const [values, setValues] = React.useState<Record<string, string | undefined>>({});
   const [search, setSearch] = React.useState('');
 
+  const sortKey = sort?.key || 'sort';
+  const currentSort = sort ? (searchParams.get(sortKey) || sort.defaultValue) : undefined;
+
   // Đồng bộ lại state khi URL thay đổi (back/forward, đặt lại...)
   React.useEffect(() => {
     const next: Record<string, string | undefined> = {};
@@ -45,7 +58,7 @@ export default function AdminFilterBar({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
-  const pushUrl = (vals: Record<string, string | undefined>, q: string) => {
+  const pushUrl = (vals: Record<string, string | undefined>, q: string, resetSort = false) => {
     const params = new URLSearchParams(searchParams.toString());
     filters.forEach(f => {
       const v = vals[f.key];
@@ -54,6 +67,9 @@ export default function AdminFilterBar({
     });
     if (q.trim()) params.set('q', q.trim());
     else params.delete('q');
+    if (resetSort && sort) {
+      params.delete(sortKey);
+    }
     params.set('page', '1');
     router.push(`${pathname}?${params.toString()}`);
   };
@@ -63,10 +79,19 @@ export default function AdminFilterBar({
     setValues(prev => ({ ...prev, [key]: v }));
   };
 
+  const handleSortChange = (v: string | undefined) => {
+    if (!sort) return;
+    const params = new URLSearchParams(searchParams.toString());
+    if (v && v !== sort.defaultValue) params.set(sortKey, v);
+    else params.delete(sortKey);
+    params.set('page', '1');
+    router.push(`${pathname}?${params.toString()}`);
+  };
+
   const handleReset = () => {
     setValues({});
     setSearch('');
-    pushUrl({}, '');
+    pushUrl({}, '', true);
   };
 
   return (
@@ -98,6 +123,18 @@ export default function AdminFilterBar({
           onPressEnter={() => pushUrl(values, search)}
           style={{ width: 260 }}
         />
+
+        {sort && (
+          <Select
+            prefix={<SortAscendingOutlined className="text-gray-400 mr-1" />}
+            allowClear={!sort.defaultValue}
+            placeholder={sort.placeholder || 'Sắp xếp'}
+            value={currentSort}
+            onChange={handleSortChange}
+            options={sort.options}
+            style={{ width: sort.width ?? 220 }}
+          />
+        )}
 
         <Button
           icon={<SearchOutlined />}
